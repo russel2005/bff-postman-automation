@@ -1,98 +1,323 @@
 schedules:
-- cron: "0 1 * * *"
-  displayName: Every day at 1am run
+- cron: "05 11 * * *"
+  displayName: Every day at 6am est run, 11 UTC corresponds to 6:00 AM EST / UTC-5
   branches:
     include:
-    - main       
+    - develop
   always: true
 
 trigger:
- - main
- - APPDEV-5362
-
+ - develop
+# trigger: none
+    
+# Parameters to be used in the pipeline.
 parameters:
-  - name: environment
-    displayName: 'Select Environment'
+  - name: majorVersion
+    displayName: Major Version
     type: string
-    default: 'QAR'
+    default: '1'
+  - name: minorVersion
+    displayName: Minor Version
+    type: string
+    default: '0'
+  - name: patchVersion
+    displayName: patch Version
+    type: string
+    default: '0'
+  - name: ParamBuildId
+    default: $(Build.BuildId)
+    type: string
+
+  - name: ParamCurrentEnv
+    displayName: "Specify the Environment to Test"
+    default: 'PROD'
+    type: string
     values:
-      - QAR
-      - Dev
-jobs:
-- job: BFF_Postman_Collections
-  timeoutInMinutes: 90 # by default it is 90 minutes are active bearer tokens after crating
-  pool:
-   name: AppSvcs-OnPrem
-   demands:
-     - agent.name -equals agent-build01-AppSvcs-OnPrem-07
-  steps:
+      - PROD
+
+  - name: ParamBusinessUnits
+    displayName: 'Business Units to Run'
+    type: string
+    default: 'All'
+    values:
+      - COM
+      - GOV
+      - BCBSM
+      - GOV_MH
+      - All
+
+  - name: ParamCurrentTarget
+    displayName: "Set the Target to force ALB to use a specific Stage (or use default)"
+    type: string 
+    default: 'IVR'
+    values:
+      - IVR
+      - EC2
+      - Lambda
+
+  - name: ParamCollection
+    displayName: "Contact Center BFF PROD Smoke test Postman Collection to run"
+    type: string
+    default: 'Contact_Center_BFF_PROD'
+    values:
+      - Contact_Center_BFF_PROD     
+
+# Variables to be used in the pipeline.
+variables:
+    majorVersion: ${{ parameters.majorVersion }}
+    minorVersion: ${{ parameters.minorVersion }}
+    patchVersion: $[counter(variables['patchVersion'], 0)]
+    artifactName: 'BFF-ContactCenter-IVR-API'
+    veracodeRunDate: $[ format('{0:yyyy}{0:MM}{0:dd}{0:HH}{0:mm}{0:ss}', pipeline.startTime) ]
+
+workspace:
+  clean: all
+
+pool:
+  name: AppSvcs-OnPrem
+  demands:
+    - agent.name -equals agent-build01-AppSvcs-OnPrem-07
+
+steps:
+  # ---- Show Parameters ----
+  - script: |
+      echo 'BuildId ${{ parameters.ParamBuildId }}'
+      echo 'ParamCurrentEnv ${{ parameters.ParamCurrentEnv }}'
+      echo 'ParamBusinessUnits ${{ parameters.ParamBusinessUnits }}'
+      echo 'ParamCurrentTarget ${{ parameters.ParamCurrentTarget }}'      
+    displayName: 'Show the Run Parameters'
+    continueOnError: true
+
+  # ---- Install Node.js ----
   - task: NodeTool@0
     inputs:
-     versionSpec: '20.x'
+      versionSource: 'spec'
+      versionSpec: '20.x'
+      checkLatest: true
     displayName: 'Install Node.js'
-  - task: CmdLine@2
-    displayName: 'Install Newman + HTMLExtra Reporter'
-    inputs:
-      script: 'npm install -g newman newman-reporter-htmlextra'
-  - task: CmdLine@2
-    displayName: 'Install required packages'
-    inputs:
-      script : |
-        cd $(Build.SourcesDirectory)
-        npm install @playwright/test otpauth
-  - task: CmdLine@2
-    displayName: 'Install Playwright'
-    inputs:
-      script : |
-        cd $(Build.SourcesDirectory)
-        npx playwright install
   
+  # ---- Install Newman ----
   - task: CmdLine@2
-    displayName: 'Bearer token for NGPP in ${{parameters.environment}}'
+    displayName: 'Install Newman'
     inputs:
-      script: |
-        cd $(Build.SourcesDirectory)
-        node $(Build.SourcesDirectory)\bearertoken\${{parameters.environment}}-DQ.mjs
-  - task: CmdLine@2
-    displayName: 'Bearer token for MACom in ${{parameters.environment}}'
-    inputs:
-      script: |
-        cd $(Build.SourcesDirectory)
-        node $(Build.SourcesDirectory)\bearertoken\${{parameters.environment}}-MA.mjs
+      script: 'npm install -g newman@5.3.2'
+      workingDirectory: '$(System.DefaultWorkingDirectory)\_PostmanCollection'
 
+  # ---- Run COM ----
   - task: CmdLine@2
-    displayName: 'Run Member Details Collection - ${{parameters.environment}}'  # New script for Member Details
+    displayName: 'Run COM'
+    continueOnError: true
     inputs:
-      script: 'newman run "$(Build.SourcesDirectory)\tests\MemberDetails\MemberDetail.postman_collection.json" --insecure -x -e "$(Build.SourcesDirectory)\environments\BFF-QAR-MA.postman_environment.json" -d "$(Build.SourcesDirectory)\tests\MemberDetails\MemberDetails-TestData-MA-QAR.json" --reporters cli,htmlextra --reporter-htmlextra-export "$(Build.SourcesDirectory)\Results\MemberDetail-report.html" --reporter-htmlextra-title "BFF-MA-MemberDetails-report"'
-  
-  - task: CmdLine@2
-    displayName: 'Run PanelRoster Download Collection - ${{parameters.environment}}' #panel roster download
-    inputs:
-     script: 'newman run "$(Build.SourcesDirectory)\tests\PanelRosterBFF\PanelRoster-Download-BFF.postman_collection.json" --insecure -x -e "$(Build.SourcesDirectory)\environments\BFF-${{parameters.environment}}-DQ.postman_environment.json" --reporters cli,htmlextra --reporter-htmlextra-export "$(Build.SourcesDirectory)\Results\Panel-Roster-Downloads-Report.html"'
-  - task: CmdLine@2
-    displayName: 'Run PanelRoster Records Collection - ${{parameters.environment}}' # panel roster records
-    inputs:
-     script: 'newman run "$(Build.SourcesDirectory)\tests\PanelRosterBFF\PanelRoster-Records-BFF.postman_collection.json" --insecure -x -e "$(Build.SourcesDirectory)\environments\BFF-${{parameters.environment}}-DQ.postman_environment.json" --reporters cli,htmlextra --reporter-htmlextra-export "$(Build.SourcesDirectory)\Results\Panel-Roster-Records-Report.html"'
-  - task: CmdLine@2
-    displayName: 'Run Member Search Collection - ${{parameters.environment}}' # member search
-    inputs:
-     script: 'newman run "$(Build.SourcesDirectory)\tests\MemberEligibility\MemberSearch.postman_collection.json" --insecure -x -e "$(Build.SourcesDirectory)\environments\BFF-${{parameters.environment}}-DQ.postman_environment.json" -d "$(Build.SourcesDirectory)\tests\MemberEligibility\MemberSearch${{parameters.environment}}.json" --reporters cli,htmlextra --reporter-htmlextra-export "$(Build.SourcesDirectory)\Results\MemberSearch-Report.html"'
-  - task: CmdLine@2
-    displayName: 'Run Member Saved Search End to End - ${{parameters.environment}}' # member saved search end to end
-    inputs:
-     script: 'newman run "$(Build.SourcesDirectory)\tests\MemberEligibility\MemberEligibility_EndtoEnd.postman_collection.json" --insecure -x -e "$(Build.SourcesDirectory)\environments\BFF-${{parameters.environment}}-DQ.postman_environment.json" -d "$(Build.SourcesDirectory)\tests\MemberEligibility\MemberEligibility${{parameters.environment}}.csv" --reporters cli,htmlextra --reporter-htmlextra-export "$(Build.SourcesDirectory)\Results\MemberSavedSearchEndtoEnd-Report.html"'
-  - task: CmdLine@2
-    displayName: 'Run Member Eligibility - ${{parameters.environment}}' # member eligibility
-    inputs:
-     script: 'newman run "$(Build.SourcesDirectory)\tests\MemberEligibility\MemberEligibility.postman_collection.json" --insecure -x -e "$(Build.SourcesDirectory)\environments\BFF-${{parameters.environment}}-DQ.postman_environment.json" -d "$(Build.SourcesDirectory)\tests\MemberEligibility\MemberEligibility${{parameters.environment}}.csv" --reporters cli,htmlextra --reporter-htmlextra-export "$(Build.SourcesDirectory)\Results\MemberEligibility-Report.html"'
-  - task: CmdLine@2
-    displayName: 'Run Claim Submission Submitted MemberProfileGuid - ${{parameters.environment}}' # claim submission submitted member profile guid
-    inputs:
-     script: 'newman run "$(Build.SourcesDirectory)\tests\Claims\ClaimSubmissionSubmittedMemberProfileGuid.postman_collection.json" --insecure -x -e "$(Build.SourcesDirectory)\environments\BFF-${{parameters.environment}}-DQ.postman_environment.json" -d "$(Build.SourcesDirectory)\tests\Claims\ClaimSubmissionSubmittedMemberProfileGuid-TestData-DQ-${{parameters.environment}}.json" --reporters cli,htmlextra --reporter-htmlextra-export "$(Build.SourcesDirectory)\Results\ClaimSubmissionSubmittedMemberProfileGuid-Report.html"'
+      script: 'newman run $(Build.SourcesDirectory)\_PostmanCollection\Collections\${{ parameters.ParamCollection }}.postman_collection.json --folder "PROD-COM-BFF" -x --timeout-request 30000 --insecure --verbose -e $(Build.SourcesDirectory)\_PostmanCollection\Environments\IVR_${{ parameters.ParamCurrentEnv }}.postman_environment.json -k --env-var "currentEnv=${{ parameters.ParamCurrentEnv }}" --env-var "Target=${{ parameters.ParamCurrentTarget }}" --reporters cli,junit --reporter-junit-export .\juReport_COM.xml'
+      workingDirectory: '$(System.DefaultWorkingDirectory)\_PostmanCollection'
 
-  - task: PublishPipelineArtifact@1
-    displayName: 'Publish Newman Result Artifacts'
+  # ---- Run GOV ----
+  - task: CmdLine@2
+    displayName: 'Run GOV'
+    continueOnError: true
     inputs:
-     targetPath: '$(Build.SourcesDirectory)\Results'
-     artifact: 'PostmanResults'
-     publishLocation: 'pipeline'
+      script: 'newman run $(Build.SourcesDirectory)\_PostmanCollection\Collections\${{ parameters.ParamCollection }}.postman_collection.json --folder "PROD-GOV-BFF" -x --timeout-request 30000 --insecure --verbose -e $(Build.SourcesDirectory)\_PostmanCollection\Environments\IVR_${{ parameters.ParamCurrentEnv }}.postman_environment.json -k --env-var "currentEnv=${{ parameters.ParamCurrentEnv }}" --env-var "Target=${{ parameters.ParamCurrentTarget }}" --reporters cli,junit --reporter-junit-export .\juReport_GOV.xml'
+      workingDirectory: '$(System.DefaultWorkingDirectory)\_PostmanCollection'
+
+  # ---- Run BCBSM ----
+  - task: CmdLine@2
+    displayName: 'Run BCBSM'
+    continueOnError: true
+    inputs:
+      script: 'newman run $(Build.SourcesDirectory)\_PostmanCollection\Collections\${{ parameters.ParamCollection }}.postman_collection.json --folder "PROD-BCBSM-BFF" -x --timeout-request 30000 --insecure --verbose -e $(Build.SourcesDirectory)\_PostmanCollection\Environments\IVR_${{ parameters.ParamCurrentEnv }}.postman_environment.json -k --env-var "currentEnv=${{ parameters.ParamCurrentEnv }}" --env-var "Target=${{ parameters.ParamCurrentTarget }}" --reporters cli,junit --reporter-junit-export .\juReport_BCBSM.xml'
+      workingDirectory: '$(System.DefaultWorkingDirectory)\_PostmanCollection'
+
+  # ---- Run GOV_MH ----
+  - task: CmdLine@2
+    displayName: 'Run GOV_MH'
+    continueOnError: true
+    inputs:
+      script: 'newman run $(Build.SourcesDirectory)\_PostmanCollection\Collections\${{ parameters.ParamCollection }}.postman_collection.json --folder "PROD-GOV_MH-BFF" -x --timeout-request 30000 --insecure --verbose -e $(Build.SourcesDirectory)\_PostmanCollection\Environments\IVR_${{ parameters.ParamCurrentEnv }}.postman_environment.json -k --env-var "currentEnv=${{ parameters.ParamCurrentEnv }}" --env-var "Target=${{ parameters.ParamCurrentTarget }}" --reporters cli,junit --reporter-junit-export .\juReport_GOV_MH.xml'
+      workingDirectory: '$(System.DefaultWorkingDirectory)\_PostmanCollection'    
+
+
+  # ---- Merge JUnit Reports into juReport.xml ----
+  - task: PowerShell@2
+    displayName: 'Merge JUnit Reports into juReport.xml'
+    condition: always()
+    inputs:
+      targetType: 'inline'
+      script: |
+        $reportDir = "$(System.DefaultWorkingDirectory)\_PostmanCollection"
+        $files = Get-ChildItem -Path $reportDir -Filter "juReport_*.xml" -ErrorAction SilentlyContinue
+        if ($files.Count -eq 0) {
+            Write-Warning "No individual JUnit reports found to merge."
+            exit 1
+        }
+        # Load and merge all <testsuite> elements into a single <testsuites> wrapper
+        $mergedXml = New-Object System.Xml.XmlDocument
+        $declaration = $mergedXml.CreateXmlDeclaration("1.0", "UTF-8", $null)
+        $mergedXml.AppendChild($declaration) | Out-Null
+        $root = $mergedXml.CreateElement("testsuites")
+        $mergedXml.AppendChild($root) | Out-Null
+        foreach ($file in $files) {
+            $fileXml = New-Object System.Xml.XmlDocument
+            $fileXml.Load($file.FullName)
+            $suites = $fileXml.GetElementsByTagName("testsuite")
+            foreach ($suite in $suites) {
+                $imported = $mergedXml.ImportNode($suite, $true)
+                $root.AppendChild($imported) | Out-Null
+            }
+            Write-Host "Extracted $($suites.Count) testsuite(s) from $($file.Name)"
+        }
+        $outPath = Join-Path $reportDir "juReport.xml"
+        $mergedXml.Save($outPath)
+        Write-Host "Merged $($files.Count) report(s) into juReport.xml"
+      workingDirectory: '$(System.DefaultWorkingDirectory)\_PostmanCollection'
+
+  # ---- Generate HTML Report from JUnit XMLs ----
+  - task: PowerShell@2
+    displayName: 'Generate HTML Report from JUnit XMLs'
+    condition: always()
+    inputs:
+      filePath: '$(Build.SourcesDirectory)\_PostmanCollection\Generate-JUnitHtmlReport.ps1'
+      arguments: '-ReportDir "$(System.DefaultWorkingDirectory)\_PostmanCollection" -OutputHtmlPath "$(System.DefaultWorkingDirectory)\_PostmanCollection\EmailSender\email_output.html" -Environment "${{ parameters.ParamCurrentEnv }}" -Target "${{ parameters.ParamCurrentTarget }}" -BuildId "${{ parameters.ParamBuildId }}" -BuildUrl "https://dev.azure.com/EnterpriseRepo/Application%20Services/_build/results?buildId=${{ parameters.ParamBuildId }}"'
+      workingDirectory: '$(System.DefaultWorkingDirectory)\_PostmanCollection'
+      showWarnings: true
+      errorActionPreference: continue
+
+  # ---- Connect JUnit result in the TestPlan ----
+  - task: PowerShell@2
+    inputs:
+      filePath: '$(Build.SourcesDirectory)\_PostmanCollection\JunitToTestPlan.ps1'
+      arguments: '-confFile ".\conf-azure.json" -testPlanId $(TESTPLANID) -buildId 0 -junitReportFile "$(System.DefaultWorkingDirectory)\_PostmanCollection\juReport.xml" -adoPat $env:API_PAT'
+      workingDirectory: '$(Build.SourcesDirectory)\_PostmanCollection'
+      showWarnings: true
+      errorActionPreference: continue
+    env:
+      API_PAT: $(API_PAT)
+    displayName: 'Connect JUnit result in the TestPlan'
+    name: JunitToTestPlanTask
+
+  # ---- Show the ADO Run Id ----
+  - script: |
+      echo 'BuildId ${{ parameters.ParamBuildId }}'
+      echo 'RunId $(JunitToTestPlanTask.RunId)'
+    displayName: 'Show the Build Id and ADO Run Id'
+    continueOnError: true
+
+  # ---- Send HTML Report via email ----
+  - task: PowerShell@2
+    displayName: 'Send HTML Report via email'
+    condition: always()
+    inputs:
+      targetType: 'inline'
+      script: |
+        $htmlPath = "$(System.DefaultWorkingDirectory)\_PostmanCollection\EmailSender\email_output.html"
+        if (-not (Test-Path $htmlPath)) {
+            Write-Error "HTML report not found at $htmlPath"
+            exit 1
+        }
+        $body = Get-Content -Path $htmlPath -Raw -Encoding UTF8
+
+        # Read recipients from file (one email per line)
+        $recipientsFile = "$(EMAIL_RECIPIENTS_FILE)"
+        if (-not (Test-Path $recipientsFile)) {
+            Write-Error "Recipients file not found: $recipientsFile"
+            exit 1
+        }
+        $rawContent = Get-Content -Path $recipientsFile -Raw -Encoding UTF8
+        # Handle JSON or plain text recipients file
+        $recipients = @()
+        if ($recipientsFile -match '\.json$') {
+            $json = $rawContent | ConvertFrom-Json
+            # Support: ["a@b.com"], [{"email":"a@b.com"}], {"recipients":[...]}, {"to":[...]}
+            $emailList = @()
+            $ccList = @()
+            if ($json -is [System.Array]) {
+                $emailList = $json
+            } elseif ($json.recipients) {
+                $emailList = $json.recipients
+            } elseif ($json.to) {
+                $emailList = $json.to
+            } elseif ($json.emails) {
+                $emailList = $json.emails
+            }
+            if ($json.cc) {
+                $ccList = $json.cc
+            }
+            foreach ($item in $emailList) {
+                # Each item may be a string or an object with an "email" property
+                if ($item -is [string]) {
+                    $a = $item.Trim()
+                } elseif ($item.email) {
+                    $a = "$($item.email)".Trim()
+                } else {
+                    continue
+                }
+                if ($a -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') {
+                    $recipients += $a
+                }
+            }
+            $ccRecipients = @()
+            foreach ($item in $ccList) {
+                if ($item -is [string]) {
+                    $a = $item.Trim()
+                } elseif ($item.email) {
+                    $a = "$($item.email)".Trim()
+                } else {
+                    continue
+                }
+                if ($a -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') {
+                    $ccRecipients += $a
+                }
+            }
+        } else {
+            $rawLines = $rawContent -split "`r?`n"
+            foreach ($line in $rawLines) {
+                $line = $line -replace '#.*$', ''
+                $parts = $line -split '[;,]'
+                foreach ($part in $parts) {
+                    $addr = $part.Trim()
+                    if ($addr -match '^[^@\s]+@[^@\s]+\.[^@\s]+$') {
+                        $recipients += $addr
+                    }
+                }
+            }
+        }
+        if ($recipients.Count -eq 0) {
+            Write-Host "Raw file content:"
+            Write-Host $rawContent
+            Write-Error "No valid email addresses found in $recipientsFile"
+            exit 1
+        }
+        Write-Host "Sending report to $($recipients.Count) recipient(s): $($recipients -join ', ')"
+        if ($ccRecipients.Count -gt 0) {
+            Write-Host "CC: $($ccRecipients -join ', ')"
+        }
+
+        $subject = "IVR PROD BFF - Smoke Test Results Summary - ${{ parameters.ParamCurrentEnv }} ${{ parameters.ParamCurrentTarget }} ${{ parameters.ParamBusinessUnits }}"
+        $from    = "anish.poulose@sunlife.com"
+        $smtp    = "smtp-relay-dq.dentaquest.com"
+        $port    = 25
+
+        $mailParams = @{
+            From       = $from
+            To         = $recipients
+            Subject    = $subject
+            Body       = $body
+            BodyAsHtml = $true
+            SmtpServer = $smtp
+            Port       = $port
+        }
+        if ($ccRecipients.Count -gt 0) {
+            $mailParams.Cc = $ccRecipients
+        }
+        Send-MailMessage @mailParams -ErrorAction Stop
+        Write-Host "Email sent successfully."
+      workingDirectory: '$(Build.SourcesDirectory)\_PostmanCollection\EmailSender'
+    name: SendRunResultViaEmail
+
+  # ---- Publish Test Results ----
+  - task: PublishTestResults@2
+    displayName: 'Publish Test Results'
+    inputs:
+      testResultsFormat: 'JUnit'
+      testResultsFiles: '**\juReport_*.xml'
+      searchFolder: '$(System.DefaultWorkingDirectory)\_PostmanCollection'
+    condition: always()

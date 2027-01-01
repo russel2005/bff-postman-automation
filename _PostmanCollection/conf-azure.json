@@ -1,0 +1,13 @@
+{
+    "Protocol": "https",
+    "Instance": "dev.azure.com",
+    "Aliases": ["dev-azure-com.btglss.net"],
+    "Organization": "EnterpriseRepo",
+    "ProjectName": "EvolveCX",
+    "Team": "Scrumpranos Team",
+    "WIQLFilter": null,
+    "AreaPath": "EvolveCX",
+    "PAT": "xxxyyyzzz111222333444555666777888999AASAZDO2mr7",
+    "ApiVersion": "6.0",
+    "DefaultTargetIterationPath": "EvolveCX"
+}

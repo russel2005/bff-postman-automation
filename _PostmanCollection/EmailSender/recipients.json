@@ -1,0 +1,35 @@
+{
+    "recipients": [
+        
+        {
+            "name": "Anish Poulose",
+            "email": "anish.poulose@sunlife.com",
+            "alwaysNotify": true
+        }
+                		
+    ],
+    "cc": [
+        {
+            "name": "Janos farkas",
+            "email": "janos.farkas@sunlife.com",
+            "alwaysNotify": true
+        },
+        {
+            "name": "Hayes, Michael",
+            "email": "Michael.Hayes@sunlife.com",
+            "alwaysNotify": true
+        },
+        {
+            "name": "Eileen dillon",
+            "email": "eileen.dillon@sunlife.com",
+            "alwaysNotify": true
+        },
+        {
+            "name": "Russel islam",
+            "email": "russel.islam@greatdentalplans.com",
+            "alwaysNotify": true
+        }
+    ],
+    "bcc": [      
+    ]
+} 
